@@ -34,6 +34,15 @@ export const collegeLogos = {
     "utrgv": require("../college-logos/utrgv.png"),
     "smu": require("../college-logos/smu.png"),
     "arizona-state": require("../college-logos/asu.png"),
+    "byu": require("../college-logos/byu.png"),
+    "utah": require("../college-logos/utah.png"),
+    "tennessee": require("../college-logos/tennessee.png"),
+    "wake-forest": require("../college-logos/wake-forest.png"),
+    "illinois": require("../college-logos/illinois.png"),
+    "michigan-state": require("../college-logos/michigan-state.png"),
+    "kansas": require("../college-logos/kansas.png"),
+
+
 };
 
 export function getCollegeLogo(key?: string | null) {

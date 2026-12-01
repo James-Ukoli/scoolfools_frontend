@@ -2,6 +2,9 @@
 import React, { useCallback, useMemo, useState } from "react";
 import {
     ActivityIndicator,
+    AppState,
+    Linking,
+    Platform,
     Alert,
     FlatList,
     Image,
@@ -13,6 +16,7 @@ import {
     View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import * as Notifications from "expo-notifications";
 import Feather from "@expo/vector-icons/Feather";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
@@ -119,6 +123,88 @@ export default function NotificationsScreen() {
     const [filter, setFilter] = useState<Filter>("all");
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const [markingAllRead, setMarkingAllRead] = useState(false);
+    const [pushEnabled, setPushEnabled] = useState<boolean | null>(null);
+    const [permissionBusy, setPermissionBusy] = useState(false);
+
+    const refreshPushPermission = useCallback(async () => {
+        try {
+            const permission = await Notifications.getPermissionsAsync();
+            setPushEnabled(Platform.OS === "ios"
+                ? permission.ios?.status === Notifications.IosAuthorizationStatus.AUTHORIZED
+                || (permission.granted && permission.ios?.status == null)
+                : permission.granted);
+        } catch (err) {
+            console.log("Push permission check error:", err);
+            setPushEnabled(null);
+        }
+    }, []);
+
+    useFocusEffect(useCallback(() => {
+        void refreshPushPermission();
+        const subscription = AppState.addEventListener("change", (state) => {
+            if (state === "active") void refreshPushPermission();
+        });
+        return () => subscription.remove();
+    }, [refreshPushPermission]));
+
+    const openPushSettings = useCallback(() => {
+        void Linking.openSettings().catch(() => {
+            Alert.alert("Settings unavailable", "Open your device settings and find ScoolFools notifications.");
+        });
+    }, []);
+
+    const handlePushPermission = useCallback(async () => {
+        if (permissionBusy) return;
+        setPermissionBusy(true);
+        try {
+            if (Platform.OS === "android") {
+                const channels = await Notifications.getNotificationChannelsAsync();
+                if (!channels?.length) {
+                    await Notifications.setNotificationChannelAsync("default", {
+                        name: "Notifications",
+                        importance: Notifications.AndroidImportance.HIGH,
+                    });
+                }
+            }
+            let permission = await Notifications.getPermissionsAsync();
+            const fullyEnabled = Platform.OS === "ios"
+                ? permission.ios?.status === Notifications.IosAuthorizationStatus.AUTHORIZED
+                || (permission.granted && permission.ios?.status == null)
+                : permission.granted;
+            if (fullyEnabled) {
+                Alert.alert("Push notifications", "Notifications are allowed on this device.", [
+                    { text: "OK", style: "cancel" },
+                    { text: "Settings", onPress: openPushSettings },
+                ]);
+                return;
+            }
+            if (permission.canAskAgain) {
+                permission = await Notifications.requestPermissionsAsync({
+                    ios: { allowAlert: true, allowBadge: true, allowSound: true },
+                });
+            }
+            const enabled = Platform.OS === "ios"
+                ? permission.ios?.status === Notifications.IosAuthorizationStatus.AUTHORIZED
+                || (permission.granted && permission.ios?.status == null)
+                : permission.granted;
+            setPushEnabled(enabled);
+            if (!enabled && (!permission.canAskAgain || permission.granted)) {
+                Alert.alert("Enable notifications", "Allow ScoolFools notifications in your device settings.", [
+                    { text: "Not now", style: "cancel" },
+                    { text: "Open Settings", onPress: openPushSettings },
+                ]);
+            }
+            // Reuse the existing sign-up push-token registration service here
+            // after permission is granted, if it is not already handled globally.
+        } catch (err) {
+            console.log("Push permission error:", err);
+            Alert.alert("Notification Error", "Could not check or request notification permission. Please try again.");
+        } finally {
+            await refreshPushPermission();
+            setPermissionBusy(false);
+        }
+    }, [permissionBusy, openPushSettings, refreshPushPermission]);
+
 
     useFocusEffect(useCallback(() => {
         void refreshNotifications(true);
@@ -262,6 +348,18 @@ export default function NotificationsScreen() {
                         )}
                     </View>
                     <TouchableOpacity
+                        onPress={() => void handlePushPermission()}
+                        disabled={permissionBusy}
+                        style={[styles.markAllButton, styles.pushBellButton]}
+                        accessibilityRole="button"
+                        accessibilityLabel={pushEnabled ? "Manage push notifications" : "Enable push notifications"}
+                        accessibilityState={{ disabled: permissionBusy, busy: permissionBusy }}
+                    >
+                        {permissionBusy ? <ActivityIndicator size="small" color={theme.cyan} /> : (
+                            <Feather name={pushEnabled === true ? "bell" : pushEnabled === false ? "bell-off" : "bell"} size={21} color={pushEnabled === true ? theme.cyan : theme.muted} />
+                        )}
+                    </TouchableOpacity>
+                    <TouchableOpacity
                         onPress={() => void markEverythingRead()}
                         disabled={unreadCount === 0 || markingAllRead}
                         style={[styles.markAllButton, (unreadCount === 0 || markingAllRead) && styles.disabled]}
@@ -361,10 +459,11 @@ const createStyles = (t: Theme) => StyleSheet.create({
     header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 },
     backButton: { width: 40, height: 44, alignItems: "flex-start", justifyContent: "center" },
     titleArea: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
-    title: { color: t.text, fontSize: 29, fontFamily: "Rajdhani_700Bold" },
+    title: { flexShrink: 1, color: t.text, fontSize: 29, fontFamily: "Rajdhani_700Bold" },
     countPill: { minWidth: 25, height: 23, borderRadius: 12, paddingHorizontal: 7, justifyContent: "center", alignItems: "center", backgroundColor: t.cyan },
     countText: { color: t.badgeText, fontSize: 12, fontWeight: "800" },
     markAllButton: { width: 44, height: 44, justifyContent: "center", alignItems: "center", borderRadius: 14, backgroundColor: t.tint },
+    pushBellButton: { marginRight: 8 },
     disabled: { opacity: 0.4 },
     filterRow: { flexDirection: "row", gap: 9, paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.separator },
     filterButton: { paddingHorizontal: 17, height: 36, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 7, borderRadius: 20, backgroundColor: t.surface },

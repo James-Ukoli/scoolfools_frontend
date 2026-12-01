@@ -15,6 +15,7 @@ import React, {
 import {
 
     ActivityIndicator,
+    AppState,
     Animated,
     Easing,
 
@@ -65,6 +66,7 @@ import {
 import {
 
     useNavigation,
+    useIsFocused,
 
     useRoute,
 
@@ -126,11 +128,7 @@ import {
 
 
 
-import {
 
-    navigate,
-
-} from "../navigation/AppNavigation";
 
 
 
@@ -543,6 +541,10 @@ export default function DumpScreen() {
     }, []);
 
 
+    const isFocused = useIsFocused();
+    const [tabWidth, setTabWidth] = useState(0);
+    const tabSlide = useRef(new Animated.Value(0)).current;
+    const [newDumpCount, setNewDumpCount] = useState(0);
     const navigation =
 
         useNavigation<any>();
@@ -852,6 +854,44 @@ export default function DumpScreen() {
 
 
 
+    useEffect(() => {
+        const animation = Animated.timing(tabSlide, {
+            toValue: feedTab === "Recent" ? 0 : 1,
+            duration: 220, easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+        });
+        animation.start();
+        return () => animation.stop();
+    }, [feedTab, tabSlide]);
+
+
+    const feedSnapshot = useRef(dumps);
+    feedSnapshot.current = dumps;
+    useEffect(() => {
+        setNewDumpCount(0);
+        if (!isFocused || loading || refreshing || loadingMore || commentsVisible || createDumpVisible || feedTab !== "Recent") return;
+        let cancelled = false;
+        let busy = false;
+        const check = async () => {
+            if (busy || AppState.currentState !== "active") return;
+            busy = true;
+            try {
+                const response = currentUser?.schoolLevel === "highSchool"
+                    ? await getHighSchoolRecent(1, PAGE_LIMIT)
+                    : await getCollegeRecent(1, PAGE_LIMIT);
+                if (cancelled) return;
+                const known = new Set(feedSnapshot.current.map(item => item._id));
+                const firstKnown = response.dumps.findIndex(item => known.has(item._id));
+                const incoming = firstKnown < 0 ? response.dumps : response.dumps.slice(0, firstKnown);
+                setNewDumpCount(incoming.filter(item => !known.has(item._id)).length);
+            } catch {
+                // Keep the existing feed on transient connection failures.
+            } finally { busy = false; }
+        };
+        const timer = setInterval(() => { void check(); }, 20000);
+        return () => { cancelled = true; clearInterval(timer); };
+    }, [isFocused, loading, refreshing, loadingMore, commentsVisible, createDumpVisible, feedTab, currentUser]);
+
     const schoolLevel =
 
         currentUser
@@ -872,15 +912,7 @@ export default function DumpScreen() {
 
 
 
-    const feedTitle =
 
-        schoolLevel ===
-
-            "highSchool"
-
-            ? "High School Nationwide"
-
-            : "College Nationwide";
 
 
 
@@ -2348,7 +2380,7 @@ export default function DumpScreen() {
 
                 feedTab ||
 
-                loading
+                loading || refreshing || loadingMore
 
             ) {
 
@@ -2742,425 +2774,35 @@ export default function DumpScreen() {
 
 
 
-    const renderHeader =
-
-        () => (
-
-            <View>
-
-                <View
-
-                    style={[
-
-                        styles.headerSection,
-
-                        {
-
-                            backgroundColor:
-
-                                theme.surface,
-
-
-
-                            borderBottomColor:
-
-                                theme.border,
-
-                        },
-
-                    ]}
-
-                >
-
-
-
-                    <View
-
-                        style={
-
-                            styles.headerTopRow
-
-                        }
-
-                    >
-
-                        <View
-
-                            style={
-
-                                styles.titleTextWrap
-
-                            }
-
-                        >
-
-                            <Text
-
-                                style={[
-
-                                    styles.screenTitle,
-
-                                    {
-
-                                        color:
-
-                                            theme.text,
-
-                                    },
-
-                                ]}
-
-                            >
-
-                                The Student Dump 🗑️
-
-                            </Text>
-
-
-
-                            <Text
-
-                                style={[
-
-                                    styles.screenSubtitle,
-
-                                    {
-
-                                        color:
-
-                                            theme.textSoft,
-
-                                    },
-
-                                ]}
-
-                            >
-
-                                Say it. Dump it. Get it off your chest.
-
-                            </Text>
-
-                        </View>
-
-
-
-                    </View>
-
-
-
-                    <View
-
-                        style={
-
-                            styles.headerBottomRow
-
-                        }
-
-                    >
-
-                        <View
-
-                            style={[
-
-                                styles.feedIdentity,
-
-                                {
-
-                                    backgroundColor:
-
-                                        theme.cyanSoft,
-
-                                },
-
-                            ]}
-
-                        >
-
-                            <Text
-
-                                style={{
-
-                                    fontSize: ms(14),
-
-                                }}
-
-                            >
-
-                                {schoolLevel === "highSchool"
-
-                                    ? "📚"
-
-                                    : "🎓"}
-
-                            </Text>
-
-
-
-                            <Text
-
-                                style={[
-
-                                    styles.feedIdentityText,
-
-                                    {
-
-                                        color:
-
-                                            theme.text,
-
-                                    },
-
-                                ]}
-
-                            >
-
-                                {
-
-                                    feedTitle
-
-                                }
-
-                            </Text>
-
-                        </View>
-
-
-
-                        <TouchableOpacity
-
-                            activeOpacity={
-
-                                0.78
-
-                            }
-
-                            onPress={() =>
-
-                                navigate(
-
-                                    "MyDumps"
-
-                                )
-
-                            }
-
-                            style={[
-
-                                styles.myDumpsButton,
-
-                                {
-
-                                    borderColor:
-
-                                        theme.border,
-
-                                },
-
-                            ]}
-
-                        >
-
-                            <Ionicons
-
-                                name="person-outline"
-
-                                size={
-
-                                    14
-
-                                }
-
-                                color={
-
-                                    theme.cyan
-
-                                }
-
-                            />
-
-
-
-                            <Text
-
-                                style={[
-
-                                    styles.myDumpsText,
-
-                                    {
-
-                                        color:
-
-                                            theme.text,
-
-                                    },
-
-                                ]}
-
-                            >
-
-                                My Dumps
-
-                            </Text>
-
-                        </TouchableOpacity>
-
-                    </View>
-
-                </View>
-
-
-
-                <View
-
-                    style={[
-
-                        styles.feedTabs,
-
-                        {
-
-                            backgroundColor:
-
-                                theme.feed,
-
-
-
-                            borderBottomColor:
-
-                                theme.border,
-
-                        },
-
-                    ]}
-
-                >
-
-                    {(
-
-                        [
-
-                            "Recent",
-
-                            "Trending 🔥",
-
-                        ] as FeedTab[]
-
-                    ).map(
-
-                        (
-
-                            tab
-
-                        ) => {
-
-                            const active =
-
-                                feedTab ===
-
-                                tab;
-
-
-
-                            return (
-
-                                <TouchableOpacity
-
-                                    key={
-
-                                        tab
-
-                                    }
-
-                                    activeOpacity={
-
-                                        0.78
-
-                                    }
-
-                                    onPress={() =>
-
-                                        handleChangeTab(
-
-                                            tab
-
-                                        )
-
-                                    }
-
-                                    style={
-
-                                        styles.feedTabButton
-
-                                    }
-
-                                >
-
-                                    <Text
-
-                                        style={[
-
-                                            styles.feedTabText,
-
-                                            {
-
-                                                color:
-
-                                                    active
-
-                                                        ? theme.cyan
-
-                                                        : theme.muted,
-
-                                            },
-
-                                        ]}
-
-                                    >
-
-                                        {
-
-                                            tab
-
-                                        }
-
-                                    </Text>
-
-
-
-                                    <View
-
-                                        style={[
-
-                                            styles.feedTabLine,
-
-                                            {
-
-                                                backgroundColor:
-
-                                                    active
-
-                                                        ? theme.cyan
-
-                                                        : "transparent",
-
-                                            },
-
-                                        ]}
-
-                                    />
-
-                                </TouchableOpacity>
-
-                            );
-
-                        }
-
-                    )}
-
-                </View>
-
+    const renderHeader = () => (
+        <View>
+            <View style={[styles.headerSection, { backgroundColor: theme.surface }]}>
+                <Text style={[styles.screenTitle, { color: theme.text }]}>
+                    The Student Dump
+                </Text>
+                <Text style={styles.schoolIcon} accessibilityLabel={schoolLevel === "highSchool" ? "High school" : "College"}>
+                    {schoolLevel === "highSchool" ? "📚" : "🎓"}
+                </Text>
             </View>
+            <View style={[styles.feedTabs, { backgroundColor: theme.feed, borderBottomColor: theme.border }]}
+                onLayout={event => setTabWidth(event.nativeEvent.layout.width)}>
+                {(["Recent", "Trending"] as FeedTab[]).map(tab => (
+                    <TouchableOpacity key={tab} activeOpacity={0.75}
+                        accessibilityRole="tab" accessibilityState={{ selected: feedTab === tab }}
+                        onPress={() => handleChangeTab(tab)} style={styles.feedTabButton}>
+                        <Text style={[styles.feedTabText, { color: feedTab === tab ? theme.cyan : theme.muted }]}>
+                            {tab === "Trending" ? "Trending 🔥" : tab}
+                        </Text>
+                    </TouchableOpacity>
+                ))}
+                {tabWidth > 0 && <Animated.View pointerEvents="none" style={[styles.feedTabLine, {
+                    backgroundColor: theme.cyan, width: tabWidth * 0.24, left: tabWidth * 0.13,
+                    transform: [{ translateX: tabSlide.interpolate({ inputRange: [0, 1], outputRange: [0, tabWidth / 2] }) }],
+                }]} />}
+            </View>
+        </View>
 
-        );
+    );
 
 
 
@@ -3192,187 +2834,149 @@ export default function DumpScreen() {
 
         >
 
-            <FlatList
+            {renderHeader()}
+            <View style={{ flex: 1 }}>
+                <FlatList
+                    style={{ backgroundColor: theme.feed }}
+                    contentInsetAdjustmentBehavior="never"
 
-                ref={
+                    ref={
 
-                    listRef
+                        listRef
 
-                }
+                    }
 
-                data={
+                    data={
 
-                    dumps
+                        dumps
 
-                }
+                    }
 
-                keyExtractor={(
+                    keyExtractor={(
 
-                    item
+                        item
 
-                ) => item._id}
+                    ) => item._id}
 
-                renderItem={({
+                    renderItem={({
 
-                    item,
+                        item,
 
-                }) => (
+                    }) => (
 
-                    <DumpCard
+                        <DumpCard
 
-                        dump={
+                            dump={
 
-                            item
-
-                        }
-
-                        currentUserId={
-
-                            currentUserId
-
-                        }
-
-                        onOpenComments={
-
-                            handleOpenComments
-
-                        }
-                        onReactionBurst={showScreenReaction}
-
-                    />
-
-                )}
-
-                showsVerticalScrollIndicator={
-
-                    false
-
-                }
-
-                contentContainerStyle={[
-
-                    styles.listContent,
-
-
-
-                    dumps.length ===
-
-                    0 &&
-
-                    styles.emptyListContent,
-
-                ]}
-
-                refreshControl={
-
-                    <RefreshControl
-
-                        refreshing={
-
-                            refreshing
-
-                        }
-
-                        onRefresh={
-
-                            handleRefresh
-
-                        }
-
-                        tintColor={
-
-                            theme.cyan
-
-                        }
-
-                        colors={[
-
-                            theme.cyan,
-
-                        ]}
-
-                        progressBackgroundColor={
-
-                            theme.feed
-
-                        }
-
-                    />
-
-                }
-
-                ListHeaderComponent={<>{renderHeader()}</>}
-
-                onEndReached={
-
-                    handleLoadMore
-
-                }
-
-                onEndReachedThreshold={
-
-                    0.35
-
-                }
-
-                ListFooterComponent={
-
-                    loadingMore ? (
-
-                        <View
-
-                            style={
-
-                                styles.footerLoader
+                                item
 
                             }
 
-                        >
+                            currentUserId={
 
-                            <ActivityIndicator
+                                currentUserId
 
-                                color={
+                            }
 
-                                    theme.cyan
+                            onOpenComments={
+
+                                handleOpenComments
+
+                            }
+                            onReactionBurst={showScreenReaction}
+
+                        />
+
+                    )}
+
+                    showsVerticalScrollIndicator={
+
+                        false
+
+                    }
+
+                    contentContainerStyle={[
+
+                        styles.listContent,
+
+
+
+                        dumps.length ===
+
+                        0 &&
+
+                        styles.emptyListContent,
+
+                    ]}
+
+                    refreshControl={
+
+                        <RefreshControl
+
+                            refreshing={
+
+                                refreshing
+
+                            }
+
+                            onRefresh={
+
+                                handleRefresh
+
+                            }
+
+                            tintColor={
+
+                                theme.cyan
+
+                            }
+
+                            colors={[
+
+                                theme.cyan,
+
+                            ]}
+
+                            progressBackgroundColor={
+
+                                theme.feed
+
+                            }
+
+                        />
+
+                    }
+
+
+
+                    onEndReached={
+
+                        handleLoadMore
+
+                    }
+
+                    onEndReachedThreshold={
+
+                        0.35
+
+                    }
+
+                    ListFooterComponent={
+
+                        loadingMore ? (
+
+                            <View
+
+                                style={
+
+                                    styles.footerLoader
 
                                 }
 
-                            />
-
-                        </View>
-
-                    ) : null
-
-                }
-
-                ListEmptyComponent={
-
-                    <View
-
-                        style={[
-
-                            styles.emptyContainer,
-
-                            {
-
-                                backgroundColor:
-
-                                    theme.feed,
-
-                            },
-
-                        ]}
-
-                    >
-
-                        {loading ? (
-
-                            <>
+                            >
 
                                 <ActivityIndicator
 
-                                    size="large"
-
                                     color={
 
                                         theme.cyan
@@ -3381,280 +2985,300 @@ export default function DumpScreen() {
 
                                 />
 
+                            </View>
 
+                        ) : null
 
-                                <Text
+                    }
 
-                                    style={[
+                    ListEmptyComponent={
 
-                                        styles.loadingText,
+                        <View
 
-                                        {
+                            style={[
 
-                                            color:
+                                styles.emptyContainer,
 
-                                                theme.textSoft,
+                                {
 
-                                        },
+                                    backgroundColor:
 
-                                    ]}
+                                        theme.feed,
 
-                                >
+                                },
 
-                                    Loading dumps...
+                            ]}
 
-                                </Text>
+                        >
 
-                            </>
+                            {loading ? (
 
-                        ) : errorMessage ? (
+                                <>
 
-                            <>
+                                    <ActivityIndicator
 
-                                <Ionicons
+                                        size="large"
 
-                                    name="alert-circle-outline"
+                                        color={
 
-                                    size={
-
-                                        32
-
-                                    }
-
-                                    color={
-
-                                        theme.red
-
-                                    }
-
-                                />
-
-
-
-                                <Text
-
-                                    style={[
-
-                                        styles.emptyTitle,
-
-                                        {
-
-                                            color:
-
-                                                theme.text,
-
-                                        },
-
-                                    ]}
-
-                                >
-
-                                    Feed unavailable
-
-                                </Text>
-
-
-
-                                <Text
-
-                                    style={[
-
-                                        styles.emptyText,
-
-                                        {
-
-                                            color:
-
-                                                theme.textSoft,
-
-                                        },
-
-                                    ]}
-
-                                >
-
-                                    {
-
-                                        errorMessage
-
-                                    }
-
-                                </Text>
-
-
-
-                                <TouchableOpacity
-
-                                    activeOpacity={
-
-                                        0.8
-
-                                    }
-
-                                    onPress={
-
-                                        loadInitialFeed
-
-                                    }
-
-                                    style={[
-
-                                        styles.retryButton,
-
-                                        {
-
-                                            backgroundColor:
-
-                                                theme.cyan,
-
-                                        },
-
-                                    ]}
-
-                                >
-
-                                    <Text
-
-                                        style={
-
-                                            styles.retryButtonText
+                                            theme.cyan
 
                                         }
 
+                                    />
+
+
+
+                                    <Text
+
+                                        style={[
+
+                                            styles.loadingText,
+
+                                            {
+
+                                                color:
+
+                                                    theme.textSoft,
+
+                                            },
+
+                                        ]}
+
                                     >
 
-                                        Try Again
+                                        Loading dumps...
 
                                     </Text>
 
-                                </TouchableOpacity>
+                                </>
 
-                            </>
+                            ) : errorMessage ? (
 
-                        ) : (
+                                <>
 
-                            <>
+                                    <Ionicons
 
-                                <Ionicons
+                                        name="alert-circle-outline"
 
-                                    name="trash-bin-outline"
+                                        size={
 
-                                    size={
+                                            32
 
-                                        32
+                                        }
 
-                                    }
+                                        color={
 
-                                    color={
+                                            theme.red
 
-                                        theme.cyan
+                                        }
 
-                                    }
-
-                                />
+                                    />
 
 
 
-                                <Text
+                                    <Text
 
-                                    style={[
+                                        style={[
 
-                                        styles.emptyTitle,
+                                            styles.emptyTitle,
+
+                                            {
+
+                                                color:
+
+                                                    theme.text,
+
+                                            },
+
+                                        ]}
+
+                                    >
+
+                                        Feed unavailable
+
+                                    </Text>
+
+
+
+                                    <Text
+
+                                        style={[
+
+                                            styles.emptyText,
+
+                                            {
+
+                                                color:
+
+                                                    theme.textSoft,
+
+                                            },
+
+                                        ]}
+
+                                    >
 
                                         {
 
-                                            color:
+                                            errorMessage
 
-                                                theme.text,
+                                        }
 
-                                        },
-
-                                    ]}
-
-                                >
-
-                                    No dumps yet
-
-                                </Text>
+                                    </Text>
 
 
 
-                                <Text
+                                    <TouchableOpacity
 
-                                    style={[
+                                        activeOpacity={
 
-                                        styles.emptyText,
+                                            0.8
 
-                                        {
+                                        }
 
-                                            color:
+                                        onPress={
 
-                                                theme.textSoft,
+                                            loadInitialFeed
 
-                                        },
+                                        }
 
-                                    ]}
+                                        style={[
 
-                                >
+                                            styles.retryButton,
 
-                                    Be the first student to dump something here.
+                                            {
 
-                                </Text>
+                                                backgroundColor:
+
+                                                    theme.cyan,
+
+                                            },
+
+                                        ]}
+
+                                    >
+
+                                        <Text
+
+                                            style={
+
+                                                styles.retryButtonText
+
+                                            }
+
+                                        >
+
+                                            Try Again
+
+                                        </Text>
+
+                                    </TouchableOpacity>
+
+                                </>
+
+                            ) : (
+
+                                <>
+
+                                    <Ionicons
+
+                                        name="trash-bin-outline"
+
+                                        size={
+
+                                            32
+
+                                        }
+
+                                        color={
+
+                                            theme.cyan
+
+                                        }
+
+                                    />
+
+
+
+                                    <Text
+
+                                        style={[
+
+                                            styles.emptyTitle,
+
+                                            {
+
+                                                color:
+
+                                                    theme.text,
+
+                                            },
+
+                                        ]}
+
+                                    >
+
+                                        No dumps yet
+
+                                    </Text>
+
+
+
+                                    <Text
+
+                                        style={[
+
+                                            styles.emptyText,
+
+                                            {
+
+                                                color:
+
+                                                    theme.textSoft,
+
+                                            },
+
+                                        ]}
+
+                                    >
+
+                                        Be the first student to dump something here.
+
+                                    </Text>
 
 
 
 
 
-                            </>
+                                </>
 
-                        )}
+                            )}
 
-                    </View>
+                        </View>
 
-                }
+                    }
 
-            />
-
-
-
-            {/* Floating Create Dump button */}
-            <TouchableOpacity
-                activeOpacity={0.86}
-                onPress={openCreateDumpModal}
-                accessibilityRole="button"
-                accessibilityLabel="Create Dump"
-                style={[
-                    styles.floatingCreateButton,
-                    {
-                        backgroundColor: theme.yellow,
-                        borderColor: theme.bg,
-                    },
-                ]}
-            >
-                <Ionicons
-                    name="trash-bin-outline"
-                    size={27}
-                    color={theme.darkText}
                 />
 
-                <View
-                    style={[
-                        styles.floatingCreatePlusBadge,
-                        {
-                            backgroundColor: theme.cyan,
-                            borderColor: theme.bg,
-                        },
-                    ]}
-                >
-                    <Ionicons
-                        name="add"
-                        size={13}
-                        color="#FFFFFF"
-                    />
+
+
+                {newDumpCount > 0 && feedTab === "Recent" && !loading && !refreshing && (
+                    <TouchableOpacity accessibilityRole="button" activeOpacity={0.85}
+                        style={[styles.newDumpsPill, { backgroundColor: theme.cyan }]}
+                        onPress={() => { setNewDumpCount(0); listRef.current?.scrollToOffset({ offset: 0, animated: true }); void handleRefresh(); }}>
+                        <Text style={styles.newDumpsText}>↑ {newDumpCount}{newDumpCount >= PAGE_LIMIT ? "+" : ""} new {newDumpCount === 1 ? "dump" : "dumps"}</Text>
+                    </TouchableOpacity>
+                )}
+            </View>
+            <TouchableOpacity activeOpacity={0.75} onPress={openCreateDumpModal}
+                accessibilityRole="button" accessibilityLabel="Create Dump"
+                style={[styles.floatingCreateButton, { backgroundColor: "#FF7900", borderColor: theme.surface }]}>
+                <Text style={{ fontSize: ms(27) }}>🗑️</Text>
+                <View style={[styles.floatingCreatePlusBadge, { backgroundColor: "#FF7900", borderColor: theme.surface }]}>
+                    <Ionicons name="add" size={ms(15)} color="#FFFFFF" />
                 </View>
             </TouchableOpacity>
-
-
 
             <Modal
                 visible={
@@ -4186,109 +3810,23 @@ const styles =
 
 
         headerSection: {
-
-            paddingHorizontal:
-
-                s(14),
-
-            paddingTop:
-
-                vs(10),
-
-            paddingBottom:
-
-                vs(10),
-
-            borderBottomWidth:
-
-                1,
-
-            overflow:
-
-                "hidden",
-
-        },
-
-
-
-
-
-
-
-        headerTopRow: {
-
-            flexDirection:
-
-                "row",
-
-            alignItems:
-
-                "center",
-
-            justifyContent:
-
-                "space-between",
-
-        },
-
-
-
-        titleTextWrap: {
-
-            flex: 1,
-
-            minWidth: 0,
-
-            marginRight:
-
-                s(9),
+            paddingHorizontal: s(14),
+            paddingTop: vs(16),
+            paddingBottom: vs(8),
+            flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
+            gap: s(8),
         },
-
-
-
         screenTitle: {
-
-            fontSize:
-
-                ms(21),
-
-            lineHeight:
-
-                ms(30),
-
-            fontFamily:
-
-                "Rajdhani_700Bold",
-
-            letterSpacing:
-
-                0.2,
-
+            fontSize: ms(27),
+            lineHeight: ms(32),
+            fontFamily: "Rajdhani_700Bold",
+            letterSpacing: 0.2,
         },
-
-
-
-        screenSubtitle: {
-
-            marginTop: 1,
-
-            fontSize:
-
-                ms(9),
-
-            lineHeight:
-
-                ms(11),
-
-            fontWeight:
-
-                "700",
-
+        schoolIcon: {
+            fontSize: ms(23),
         },
-
-
 
         createButton: {
 
@@ -4338,133 +3876,23 @@ const styles =
 
 
 
-        headerBottomRow: {
 
-            marginTop:
 
-                vs(10),
 
-            flexDirection:
 
-                "row",
 
-            alignItems:
 
-                "center",
 
-            justifyContent:
 
-                "space-between",
 
-            gap:
 
-                s(8),
 
-        },
 
-
-
-        feedIdentity: {
-
-            flex: 1,
-
-            minHeight:
-
-                vs(31),
-
-            borderRadius:
-
-                11,
-
-            paddingHorizontal:
-
-                s(10),
-
-            flexDirection:
-
-                "row",
-
-            alignItems:
-
-                "center",
-
-            gap:
-
-                s(6),
-
-        },
-
-
-
-        feedIdentityText: {
-
-            flexShrink: 1,
-
-            fontSize:
-
-                ms(10),
-
-            fontFamily:
-
-                "Rajdhani_700Bold",
-
-        },
-
-
-
-        myDumpsButton: {
-
-            minHeight:
-
-                vs(31),
-
-            borderRadius:
-
-                11,
-
-            borderWidth:
-
-                1,
-
-            paddingHorizontal:
-
-                s(9),
-
-            flexDirection:
-
-                "row",
-
-            alignItems:
-
-                "center",
-
-            justifyContent:
-
-                "center",
-
-            gap:
-
-                s(5),
-
-        },
-
-
-
-        myDumpsText: {
-
-            fontSize:
-
-                ms(9.5),
-
-            fontFamily:
-
-                "Rajdhani_700Bold",
-
-        },
 
 
 
         feedTabs: {
+            position: "relative",
 
             flexDirection:
 
@@ -4479,56 +3907,21 @@ const styles =
 
 
         feedTabButton: {
-
             flex: 1,
-
-            alignItems:
-
-                "center",
-
-            paddingTop:
-
-                vs(8),
-
+            alignItems: "center",
+            paddingTop: vs(8),
+            paddingBottom: vs(8) + 2.5,
         },
-
-
-
         feedTabText: {
-
-            fontSize:
-
-                ms(11.5),
-
-            fontFamily:
-
-                "Rajdhani_700Bold",
-
+            fontSize: ms(11.5),
+            fontFamily: "Rajdhani_700Bold",
         },
-
-
-
         feedTabLine: {
-
-            width:
-
-                "48%",
-
-            height:
-
-                2.5,
-
-            borderRadius:
-
-                999,
-
-            marginTop:
-
-                vs(6),
-
+            position: "absolute",
+            bottom: 0,
+            height: 2.5,
+            borderRadius: 999,
         },
-
-
 
         emptyContainer: {
 
@@ -4716,6 +4109,8 @@ const styles =
 
 
 
+        newDumpsPill: { position: "absolute", top: vs(8), alignSelf: "center", zIndex: 40, elevation: 4, borderRadius: 24, paddingHorizontal: 15, paddingVertical: 8 },
+        newDumpsText: { color: "#07111F", fontWeight: "700", fontSize: 12 },
         floatingCreateButton: {
             position: "absolute",
             right: s(18),
@@ -4723,17 +4118,17 @@ const styles =
             width: s(56),
             height: s(56),
             borderRadius: s(28),
-            borderWidth: 2,
+            borderWidth: 1,
             alignItems: "center",
             justifyContent: "center",
             zIndex: 30,
-            elevation: 10,
+            elevation: 3,
             shadowColor: "#000000",
             shadowOffset: {
                 width: 0,
                 height: 4,
             },
-            shadowOpacity: 0.24,
+            shadowOpacity: 0.10,
             shadowRadius: 7,
         },
 

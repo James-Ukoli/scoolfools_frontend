@@ -3,14 +3,17 @@ import React, {
     useEffect,
     useMemo,
     useState,
+    useRef,
 } from "react";
 import {
     ActivityIndicator,
-    Dimensions,
+    Animated,
+    AccessibilityInfo,
+    FlatList,
+    useWindowDimensions,
     Image,
     Platform,
     RefreshControl,
-    ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
@@ -81,25 +84,7 @@ const API_BASE_URL =
         ? process.env.EXPO_PUBLIC_ANDROID_API_BASE_URL
         : process.env.EXPO_PUBLIC_API_BASE_URL;
 
-const SCREEN_WIDTH = Dimensions.get("window").width;
-
 const CONTENT_HORIZONTAL_PADDING = 16;
-
-const PLAYER_WIDTH =
-    SCREEN_WIDTH - CONTENT_HORIZONTAL_PADDING * 2;
-
-const PLAYER_HEIGHT =
-    PLAYER_WIDTH * (9 / 16);
-
-const MEDIA_CARD_WIDTH = Math.min(
-    SCREEN_WIDTH * 0.60,
-    280,
-);
-
-const MEDIA_THUMBNAIL_HEIGHT =
-    MEDIA_CARD_WIDTH * (9 / 16);
-
-const MEDIA_CARD_GAP = 12;
 
 const professorFoolsAvatar = require(
     "../../assets/images/profileimages/professorFools.png",
@@ -171,7 +156,7 @@ const getYoutubeId = (url?: string) => {
     }
 
     const match = url.match(
-        /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/live\/)([^&?]+)/,
+        /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/live\/|youtube\.com\/shorts\/)([^&?]+)/,
     );
 
     return match?.[1] || "";
@@ -201,7 +186,7 @@ const normalizeTVItem = (
     item: RawTVItem,
     index: number,
 ): StreamItem | null => {
-    if (!item.youtube_url || !item.title) {
+    if (item.status === "draft" || !item.youtube_url || !item.title) {
         return null;
     }
 
@@ -212,7 +197,7 @@ const normalizeTVItem = (
         item.createdAt ||
         item.updated_at ||
         item.updatedAt ||
-        new Date().toISOString();
+        "1970-01-01T00:00:00.000Z";
 
     return {
         id:
@@ -307,1341 +292,196 @@ const getThumbnailLabel = (
     );
 };
 
-const getTypeIcon = (
-    item: StreamItem,
-) => {
-    if (item.type === "Podcast") {
-        return "headphones";
-    }
+type TVTheme = ReturnType<typeof getTheme>;
 
-    if (item.type === "Live") {
-        return "access-point";
-    }
-
-    if (item.type === "Highlight") {
-        return "star-four-points";
-    }
-
-    return "play-circle-outline";
-};
+function FeedCard({ item, theme, styles, width, active, onActivate, onStop }: {
+    item: StreamItem;
+    theme: TVTheme;
+    styles: ReturnType<typeof createStyles>;
+    width: number;
+    active: boolean;
+    onActivate: (id: string) => void;
+    onStop: (id: string) => void;
+}) {
+    const [descriptionOpen, setDescriptionOpen] = useState(false);
+    const [professorOpen, setProfessorOpen] = useState(false);
+    const videoId = getYoutubeId(item.youtubeUrl);
+    const isPodcast = item.type === "Podcast";
+    const isLive = item.type === "Live" && item.liveStatus === "live";
+    const badgeColor = isLive ? "#BE123C" : isPodcast ? "#7C3AED" : "#0891B2";
+    const height = width * 9 / 16;
+    return (
+        <View style={styles.card}>
+            <View style={[styles.playerWrap, { height }]}>
+                {active && videoId ? (
+                    <YoutubePlayer
+                        height={height}
+                        width={width}
+                        videoId={videoId}
+                        play={true}
+                        webViewStyle={styles.youtubeWebView}
+                        onChangeState={(state: string) => {
+                            if (state === "ended") onStop(item.id);
+                        }}
+                        initialPlayerParams={{ controls: true, modestbranding: true, rel: false, playsinline: true }}
+                    />
+                ) : (
+                    <TouchableOpacity
+                        style={styles.thumbnailTouch}
+                        activeOpacity={0.9}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Play ${item.title}`}
+                        disabled={!videoId}
+                        onPress={() => onActivate(item.id)}
+                    >
+                        {!!item.thumbnail && <Image source={{ uri: item.thumbnail }} style={styles.thumbnail} resizeMode="cover" />}
+                        <View style={styles.playButton}>
+                            <MaterialCommunityIcons name="play" size={35} color="#FFFFFF" />
+                        </View>
+                        <View style={styles.durationBadge}><Text style={styles.badgeText}>{getThumbnailLabel(item)}</Text></View>
+                    </TouchableOpacity>
+                )}
+                <View pointerEvents="none" style={[styles.typeBadge, { backgroundColor: badgeColor }]} accessibilityLabel={item.type}>
+                    <Text style={styles.typeEmoji}>{isPodcast ? "🎙️" : "🎥"}</Text>
+                </View>
+            </View>
+            <View style={styles.info}>
+                <Text style={styles.title}>{item.title}</Text>
+                <Text style={styles.subtitle}>{item.subtitle} · {formatPublishedDate(item.createdAt)}</Text>
+                <TouchableOpacity style={styles.descriptionToggle} activeOpacity={0.8} accessibilityRole="button" accessibilityState={{ expanded: descriptionOpen }} onPress={() => setDescriptionOpen(v => !v)}>
+                    <Text style={styles.contextHeading}>Description</Text>
+                    <MaterialCommunityIcons name={descriptionOpen ? "chevron-up" : "chevron-down"} size={23} color={theme.cyan} />
+                </TouchableOpacity>
+                {descriptionOpen && <Text style={styles.descriptionText}>{item.description || "No description has been added for this content yet."}</Text>}
+                <View style={styles.contextDivider} />
+                <TouchableOpacity style={styles.professorToggle} activeOpacity={0.85} accessibilityRole="button" accessibilityState={{ expanded: professorOpen }} onPress={() => setProfessorOpen(v => !v)}>
+                    <View style={styles.professorAvatarWrap}><Image source={professorFoolsAvatar} style={styles.professorAvatar} resizeMode="contain" /></View>
+                    <View style={styles.professorIdentity}>
+                        <Text style={styles.professorName}>Professor Fools</Text>
+                        <Text style={styles.professorLabel}>{professorOpen ? "TAP TO HIDE HIS TAKE" : "TAP TO READ HIS TAKE"}</Text>
+                    </View>
+                    <MaterialCommunityIcons name={professorOpen ? "chevron-up" : "chevron-down"} size={24} color={theme.cyan} />
+                </TouchableOpacity>
+                {professorOpen && <View style={styles.professorCommentBox}><Text style={styles.professorComment}>{item.professorFoolsComment || "Professor Fools has not commented on this one yet."}</Text></View>}
+            </View>
+        </View>
+    );
+}
 
 export default function TVScreen() {
-    const { mode: themeMode } =
-        useTimeTheme();
-
-    const theme = useMemo(
-        () => getTheme(themeMode),
-        [themeMode],
-    );
-
-    const styles = useMemo(
-        () => createStyles(theme),
-        [theme],
-    );
-
-    const [streams, setStreams] =
-        useState<StreamItem[]>([]);
-
-    const [
-        selectedStream,
-        setSelectedStream,
-    ] = useState<StreamItem | null>(
-        null,
-    );
-
-    const [loading, setLoading] =
-        useState(true);
-
-    const [refreshing, setRefreshing] =
-        useState(false);
-
-    const [
-        professorCommentOpen,
-        setProfessorCommentOpen,
-    ] = useState(false);
-
-    const fetchTVContent =
-        useCallback(async () => {
-            try {
-                if (!API_BASE_URL) {
-                    console.log(
-                        "Missing API base URL for TV content.",
-                    );
-                    return;
-                }
-
-                const response =
-                    await fetch(
-                        `${API_BASE_URL}/api/tv`,
-                    );
-
-                if (!response.ok) {
-                    throw new Error(
-                        `TV request failed with status ${response.status}`,
-                    );
-                }
-
-                const json: TVApiResponse =
-                    await response.json();
-
-                let fetchedItems:
-                    RawTVItem[] = [];
-
-                if (Array.isArray(json)) {
-                    fetchedItems = json;
-                } else if (
-                    Array.isArray(json?.data)
-                ) {
-                    fetchedItems =
-                        json.data;
-                }
-
-                const normalizedItems =
-                    fetchedItems
-                        .map(
-                            (
-                                item,
-                                index,
-                            ) =>
-                                normalizeTVItem(
-                                    item,
-                                    index,
-                                ),
-                        )
-                        .filter(
-                            Boolean,
-                        ) as StreamItem[];
-
-                const sortedItems =
-                    getNewestByCreatedAt(
-                        normalizedItems,
-                    );
-
-                setStreams(sortedItems);
-
-                setSelectedStream(
-                    (current) => {
-                        if (current) {
-                            const stillExists =
-                                sortedItems.find(
-                                    (
-                                        item,
-                                    ) =>
-                                        item.id ===
-                                        current.id,
-                                );
-
-                            if (
-                                stillExists
-                            ) {
-                                return stillExists;
-                            }
-                        }
-
-                        const newestWatch =
-                            sortedItems.find(
-                                (
-                                    item,
-                                ) =>
-                                    item.type !==
-                                    "Podcast",
-                            );
-
-                        return (
-                            newestWatch ||
-                            sortedItems[0] ||
-                            null
-                        );
-                    },
-                );
-            } catch (error) {
-                console.log(
-                    "Error fetching TV content:",
-                    error,
-                );
-            } finally {
-                setLoading(false);
-                setRefreshing(false);
-            }
-        }, []);
-
+    const { mode: themeMode } = useTimeTheme();
+    const theme = useMemo(() => getTheme(themeMode), [themeMode]);
+    const styles = useMemo(() => createStyles(theme), [theme]);
+    const { width } = useWindowDimensions();
+    const playerWidth = Math.max(1, width - CONTENT_HORIZONTAL_PADDING * 2 - 2);
+    const listRef = useRef<FlatList<StreamItem>>(null);
+    const [streams, setStreams] = useState<StreamItem[]>([]);
+    const [activeId, setActiveId] = useState<string | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [error, setError] = useState("");
+    const [showTop, setShowTop] = useState(false);
+    const reveal = useRef(new Animated.Value(1)).current;
+    const requestId = useRef(0);
+    const fetchTVContent = useCallback(async () => {
+        const id = ++requestId.current;
+        try {
+            setError("");
+            if (!API_BASE_URL) throw new Error("Missing API base URL for TV content.");
+            const response = await fetch(`${API_BASE_URL}/api/tv`);
+            if (!response.ok) throw new Error(`TV request failed (${response.status}).`);
+            const json: TVApiResponse = await response.json();
+            if (!Array.isArray(json) && json.success === false) throw new Error("Could not load TV content.");
+            const raw = Array.isArray(json) ? json : Array.isArray(json.data) ? json.data : [];
+            const sorted = getNewestByCreatedAt(raw.map(normalizeTVItem).filter((item): item is StreamItem => item !== null));
+            if (id !== requestId.current) return;
+            setStreams(sorted);
+            setActiveId(current => sorted.some(item => item.id === current) ? current : null);
+        } catch (err) {
+            if (id === requestId.current) setError(err instanceof Error ? err.message : "Could not load TV content.");
+        } finally {
+            if (id === requestId.current) { setLoading(false); setRefreshing(false); }
+        }
+    }, []);
+    useEffect(() => { void fetchTVContent(); return () => { requestId.current++; }; }, [fetchTVContent]);
     useEffect(() => {
-        void fetchTVContent();
-    }, [fetchTVContent]);
-
-    useEffect(() => {
-        setProfessorCommentOpen(false);
-    }, [selectedStream?.id]);
-
-    const onRefresh =
-        useCallback(async () => {
-            setRefreshing(true);
-            await fetchTVContent();
-        }, [fetchTVContent]);
-
-    const latestWatch =
-        useMemo(() => {
-            return getNewestByCreatedAt(
-                streams.filter(
-                    (item) =>
-                        item.type !==
-                        "Podcast",
-                ),
-            ).slice(0, 3);
-        }, [streams]);
-
-    const latestPodcasts =
-        useMemo(() => {
-            return getNewestByCreatedAt(
-                streams.filter(
-                    (item) =>
-                        item.type ===
-                        "Podcast",
-                ),
-            ).slice(0, 3);
-        }, [streams]);
-
-    const handleSelectStream = (
-        item: StreamItem,
-    ) => {
-        setSelectedStream(item);
-        setProfessorCommentOpen(false);
-    };
-
-    const renderMediaCard = (
-        item: StreamItem,
-        accentColor: string,
-    ) => {
-        const selected =
-            item.id ===
-            selectedStream?.id;
-
-        return (
-            <TouchableOpacity
-                key={item.id}
-                activeOpacity={0.88}
-                onPress={() =>
-                    handleSelectStream(
-                        item,
-                    )
-                }
-                style={styles.mediaCard}
-            >
-                <View
-                    style={
-                        styles.mediaThumbnailWrap
-                    }
-                >
-                    {item.thumbnail ? (
-                        <Image
-                            source={{
-                                uri: item.thumbnail,
-                            }}
-                            style={
-                                styles.mediaThumbnail
-                            }
-                            resizeMode="cover"
-                        />
-                    ) : (
-                        <View
-                            style={
-                                styles.thumbnailFallback
-                            }
-                        >
-                            <MaterialCommunityIcons
-                                name={
-                                    item.type ===
-                                        "Podcast"
-                                        ? "headphones"
-                                        : "television-play"
-                                }
-                                size={36}
-                                color={
-                                    theme.muted
-                                }
-                            />
-                        </View>
-                    )}
-
-                    <View
-                        style={
-                            styles.thumbnailBadge
-                        }
-                    >
-                        <Text
-                            style={
-                                styles.thumbnailBadgeText
-                            }
-                        >
-                            {getThumbnailLabel(
-                                item,
-                            )}
-                        </Text>
-                    </View>
-                </View>
-
-                <View
-                    style={
-                        styles.mediaCardInfo
-                    }
-                >
-                    <View
-                        style={
-                            styles.mediaTypeRow
-                        }
-                    >
-                        <View
-                            style={
-                                styles.mediaTypeLeft
-                            }
-                        >
-                            <MaterialCommunityIcons
-                                name={
-                                    getTypeIcon(
-                                        item,
-                                    ) as any
-                                }
-                                size={14}
-                                color={
-                                    accentColor
-                                }
-                            />
-
-                            <Text
-                                style={[
-                                    styles.mediaTypeText,
-                                    {
-                                        color:
-                                            accentColor,
-                                    },
-                                ]}
-                            >
-                                {item.type}
-                            </Text>
-                        </View>
-
-                        <MaterialCommunityIcons
-                            name={
-                                selected
-                                    ? "check-circle"
-                                    : "chevron-right"
-                            }
-                            size={21}
-                            color={
-                                selected
-                                    ? accentColor
-                                    : theme.muted
-                            }
-                        />
-                    </View>
-
-                    <Text
-                        style={
-                            styles.mediaTitle
-                        }
-                        numberOfLines={2}
-                    >
-                        {item.title}
-                    </Text>
-
-                    <Text
-                        style={
-                            styles.mediaSubtitle
-                        }
-                        numberOfLines={1}
-                    >
-                        {item.subtitle}
-                    </Text>
-
-                    <Text
-                        style={
-                            styles.mediaDate
-                        }
-                    >
-                        {formatPublishedDate(
-                            item.createdAt,
-                        )}
-                    </Text>
-                </View>
-            </TouchableOpacity>
-        );
-    };
-
-    if (loading) {
-        return (
-            <SafeAreaView
-                edges={[
-                    "left",
-                    "right",
-                ]}
-                style={styles.safeArea}
-            >
-                <View
-                    style={
-                        styles.loadingContainer
-                    }
-                >
-                    <ActivityIndicator
-                        size="small"
-                        color={theme.cyan}
-                    />
-                </View>
-            </SafeAreaView>
-        );
-    }
-
+        if (loading) return;
+        let cancelled = false;
+        AccessibilityInfo.isReduceMotionEnabled().then(reduced => {
+            if (cancelled || reduced) return;
+            reveal.setValue(0);
+            Animated.timing(reveal, { toValue: 1, duration: 320, useNativeDriver: true }).start();
+        }).catch(() => { });
+        return () => { cancelled = true; reveal.stopAnimation(); };
+    }, [loading, reveal]);
+    const onRefresh = useCallback(() => { setRefreshing(true); void fetchTVContent(); }, [fetchTVContent]);
+    const onStop = useCallback((id: string) => setActiveId(current => current === id ? null : current), []);
+    const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: Array<{ item: StreamItem }> }) => {
+        setActiveId(current => current && !viewableItems.some(token => token.item.id === current) ? null : current);
+    }).current;
+    const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 15 }).current;
+    if (loading) return <SafeAreaView edges={["left", "right"]} style={styles.safeArea}><View style={styles.loadingContainer}><ActivityIndicator size="small" color={theme.cyan} /></View></SafeAreaView>;
     return (
-        <SafeAreaView
-            edges={["left", "right"]}
-            style={styles.safeArea}
-        >
-            <ScrollView
-                style={styles.container}
-                contentContainerStyle={
-                    styles.contentContainer
-                }
-                showsVerticalScrollIndicator={
-                    false
-                }
-                refreshControl={
-                    <RefreshControl
-                        refreshing={
-                            refreshing
-                        }
-                        onRefresh={
-                            onRefresh
-                        }
-                        tintColor={
-                            theme.cyan
-                        }
-                        colors={[
-                            theme.cyan,
-                        ]}
-                        progressBackgroundColor={
-                            theme.card
-                        }
-                    />
-                }
-            >
-                {streams.length === 0 ||
-                    !selectedStream ? (
-                    <View
-                        style={
-                            styles.emptyWrap
-                        }
-                    >
-                        <MaterialCommunityIcons
-                            name="television-off"
-                            size={46}
-                            color={
-                                theme.muted
-                            }
-                        />
-
-                        <Text
-                            style={
-                                styles.emptyTitle
-                            }
-                        >
-                            No TV content yet
-                        </Text>
-
-                        <Text
-                            style={
-                                styles.emptyText
-                            }
-                        >
-                            Videos, broadcasts,
-                            highlights, and
-                            podcasts will appear
-                            here.
-                        </Text>
-                    </View>
-                ) : (
-                    <>
-                        <View
-                            style={
-                                styles.featuredHeader
-                            }
-                        >
-                            <View
-                                style={
-                                    styles.simpleTopHeading
-                                }
-                            >
-                                <MaterialCommunityIcons
-                                    name={
-                                        selectedStream.type ===
-                                            "Podcast"
-                                            ? "microphone"
-                                            : "television-play"
-                                    }
-                                    size={25}
-                                    color={
-                                        selectedStream.type ===
-                                            "Podcast"
-                                            ? theme.purple
-                                            : theme.cyan
-                                    }
-                                />
-
-                                <Text
-                                    style={
-                                        styles.simpleTopHeadingText
-                                    }
-                                >
-                                    {selectedStream.type ===
-                                        "Podcast"
-                                        ? "Latest Podcasts"
-                                        : "Latest Watch"}
-                                </Text>
-                            </View>
-                        </View>
-
-                        <View
-                            style={
-                                styles.heroCard
-                            }
-                        >
-                            <View
-                                style={
-                                    styles.playerWrap
-                                }
-                            >
-                                <YoutubePlayer
-                                    height={
-                                        PLAYER_HEIGHT
-                                    }
-                                    width={
-                                        PLAYER_WIDTH
-                                    }
-                                    videoId={getYoutubeId(
-                                        selectedStream.youtubeUrl,
-                                    )}
-                                    play={false}
-                                    webViewStyle={
-                                        styles.youtubeWebView
-                                    }
-                                    initialPlayerParams={{
-                                        controls:
-                                            true,
-                                        modestbranding:
-                                            true,
-                                        rel: false,
-                                        playsinline:
-                                            true,
-                                    }}
-                                />
-                            </View>
-
-                            <View
-                                style={
-                                    styles.heroInfo
-                                }
-                            >
-                                <Text
-                                    style={
-                                        styles.heroTitle
-                                    }
-                                    numberOfLines={
-                                        2
-                                    }
-                                >
-                                    {
-                                        selectedStream.title
-                                    }
-                                </Text>
-
-                                <Text
-                                    style={
-                                        styles.heroSubtitle
-                                    }
-                                    numberOfLines={
-                                        1
-                                    }
-                                >
-                                    {
-                                        selectedStream.subtitle
-                                    }
-                                </Text>
-                            </View>
-                        </View>
-
-                        <View
-                            style={
-                                styles.contextCard
-                            }
-                        >
-                            <View
-                                style={
-                                    styles.descriptionHeadingRow
-                                }
-                            >
-                                <MaterialCommunityIcons
-                                    name="text-box-outline"
-                                    size={19}
-                                    color={
-                                        theme.cyan
-                                    }
-                                />
-
-                                <Text
-                                    style={
-                                        styles.contextHeading
-                                    }
-                                >
-                                    Description
-                                </Text>
-                            </View>
-
-                            <Text
-                                style={
-                                    styles.descriptionText
-                                }
-                            >
-                                {selectedStream.description ||
-                                    "No description has been added for this content yet."}
-                            </Text>
-
-                            <View
-                                style={
-                                    styles.contextDivider
-                                }
-                            />
-
-                            <TouchableOpacity
-                                style={
-                                    styles.professorToggle
-                                }
-                                activeOpacity={
-                                    0.85
-                                }
-                                onPress={() =>
-                                    setProfessorCommentOpen(
-                                        (
-                                            current,
-                                        ) =>
-                                            !current,
-                                    )
-                                }
-                            >
-                                <View
-                                    style={
-                                        styles.professorAvatarWrap
-                                    }
-                                >
-                                    <Image
-                                        source={
-                                            professorFoolsAvatar
-                                        }
-                                        style={
-                                            styles.professorAvatar
-                                        }
-                                        resizeMode="contain"
-                                    />
-                                </View>
-
-                                <View
-                                    style={
-                                        styles.professorIdentity
-                                    }
-                                >
-                                    <Text
-                                        style={
-                                            styles.professorName
-                                        }
-                                    >
-                                        Professor
-                                        Fools
-                                    </Text>
-
-                                    <Text
-                                        style={
-                                            styles.professorLabel
-                                        }
-                                    >
-                                        {professorCommentOpen
-                                            ? "TAP TO HIDE HIS TAKE"
-                                            : "TAP TO READ HIS TAKE"}
-                                    </Text>
-                                </View>
-
-                                <MaterialCommunityIcons
-                                    name={
-                                        professorCommentOpen
-                                            ? "chevron-up"
-                                            : "chevron-down"
-                                    }
-                                    size={24}
-                                    color={
-                                        theme.cyan
-                                    }
-                                />
-                            </TouchableOpacity>
-
-                            {professorCommentOpen && (
-                                <View
-                                    style={
-                                        styles.professorCommentBox
-                                    }
-                                >
-                                    <Text
-                                        style={
-                                            styles.professorComment
-                                        }
-                                    >
-                                        {selectedStream.professorFoolsComment ||
-                                            "Professor Fools has not commented on this one yet."}
-                                    </Text>
-                                </View>
-                            )}
-                        </View>
-
-                        <View
-                            style={
-                                styles.sectionBlock
-                            }
-                        >
-                            <View
-                                style={
-                                    styles.sectionHeader
-                                }
-                            >
-                                <View
-                                    style={
-                                        styles.sectionTitleRow
-                                    }
-                                >
-                                    <MaterialCommunityIcons
-                                        name="play-circle"
-                                        size={32}
-                                        color={
-                                            theme.cyan
-                                        }
-                                        style={
-                                            styles.sectionHeadingIcon
-                                        }
-                                    />
-
-                                    <View>
-                                        <Text
-                                            style={
-                                                styles.sectionEyebrow
-                                            }
-                                        >
-                                            WATCH
-                                        </Text>
-
-                                        <Text
-                                            style={
-                                                styles.sectionTitle
-                                            }
-                                        >
-                                            Latest
-                                            Watch
-                                        </Text>
-                                    </View>
-                                </View>
-
-                                {latestWatch.length >
-                                    1 && (
-                                        <Text
-                                            style={
-                                                styles.swipeLabel
-                                            }
-                                        >
-                                            SWIPE
-                                        </Text>
-                                    )}
-                            </View>
-
-                            {latestWatch.length >
-                                0 ? (
-                                <ScrollView
-                                    horizontal
-                                    nestedScrollEnabled
-                                    showsHorizontalScrollIndicator={
-                                        false
-                                    }
-                                    decelerationRate="fast"
-                                    snapToInterval={
-                                        MEDIA_CARD_WIDTH +
-                                        MEDIA_CARD_GAP
-                                    }
-                                    snapToAlignment="start"
-                                    contentContainerStyle={
-                                        styles.horizontalListContent
-                                    }
-                                >
-                                    {latestWatch.map(
-                                        (
-                                            item,
-                                        ) =>
-                                            renderMediaCard(
-                                                item,
-                                                theme.cyan,
-                                            ),
-                                    )}
-                                </ScrollView>
-                            ) : (
-                                <View
-                                    style={
-                                        styles.emptySectionCard
-                                    }
-                                >
-                                    <Text
-                                        style={
-                                            styles.emptySectionText
-                                        }
-                                    >
-                                        No watch
-                                        content yet.
-                                    </Text>
-                                </View>
-                            )}
-                        </View>
-
-                        <View
-                            style={
-                                styles.sectionBlock
-                            }
-                        >
-                            <View
-                                style={
-                                    styles.sectionHeader
-                                }
-                            >
-                                <View
-                                    style={
-                                        styles.sectionTitleRow
-                                    }
-                                >
-                                    <MaterialCommunityIcons
-                                        name="headphones"
-                                        size={31}
-                                        color={
-                                            theme.purple
-                                        }
-                                        style={
-                                            styles.sectionHeadingIcon
-                                        }
-                                    />
-
-                                    <View>
-                                        <Text
-                                            style={[
-                                                styles.sectionEyebrow,
-                                                {
-                                                    color:
-                                                        theme.purple,
-                                                },
-                                            ]}
-                                        >
-                                            LISTEN
-                                        </Text>
-
-                                        <Text
-                                            style={
-                                                styles.sectionTitle
-                                            }
-                                        >
-                                            Latest
-                                            Podcasts
-                                        </Text>
-                                    </View>
-                                </View>
-
-                                {latestPodcasts.length >
-                                    1 && (
-                                        <Text
-                                            style={
-                                                styles.swipeLabel
-                                            }
-                                        >
-                                            SWIPE
-                                        </Text>
-                                    )}
-                            </View>
-
-                            {latestPodcasts.length >
-                                0 ? (
-                                <ScrollView
-                                    horizontal
-                                    nestedScrollEnabled
-                                    showsHorizontalScrollIndicator={
-                                        false
-                                    }
-                                    decelerationRate="fast"
-                                    snapToInterval={
-                                        MEDIA_CARD_WIDTH +
-                                        MEDIA_CARD_GAP
-                                    }
-                                    snapToAlignment="start"
-                                    contentContainerStyle={
-                                        styles.horizontalListContent
-                                    }
-                                >
-                                    {latestPodcasts.map(
-                                        (
-                                            item,
-                                        ) =>
-                                            renderMediaCard(
-                                                item,
-                                                theme.purple,
-                                            ),
-                                    )}
-                                </ScrollView>
-                            ) : (
-                                <View
-                                    style={
-                                        styles.emptySectionCard
-                                    }
-                                >
-                                    <Text
-                                        style={
-                                            styles.emptySectionText
-                                        }
-                                    >
-                                        No podcasts
-                                        yet.
-                                    </Text>
-                                </View>
-                            )}
-                        </View>
-                    </>
-                )}
-            </ScrollView>
+        <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
+            <Animated.View style={{ flex: 1, opacity: reveal, transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }}>
+                <FlatList
+                    ref={listRef}
+                    data={streams}
+                    extraData={activeId}
+                    keyExtractor={item => item.id}
+                    renderItem={({ item }) => <FeedCard item={item} theme={theme} styles={styles} width={playerWidth} active={activeId === item.id} onActivate={setActiveId} onStop={onStop} />}
+                    contentContainerStyle={styles.contentContainer}
+                    showsVerticalScrollIndicator={false}
+                    initialNumToRender={3}
+                    windowSize={5}
+                    removeClippedSubviews={false}
+                    onViewableItemsChanged={onViewableItemsChanged}
+                    viewabilityConfig={viewabilityConfig}
+                    onScroll={event => setShowTop(event.nativeEvent.contentOffset.y > 450)}
+                    scrollEventThrottle={32}
+                    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.cyan} colors={[theme.cyan]} progressBackgroundColor={theme.card} />}
+                    ListHeaderComponent={error && streams.length > 0 ? <Text style={styles.errorText}>{error}</Text> : null}
+                    ListEmptyComponent={<View style={styles.emptyWrap}><Text style={styles.emptyTitle}>{error ? "TV content unavailable" : "No TV content yet"}</Text>{!!error && <><Text style={styles.emptyText}>{error}</Text><TouchableOpacity onPress={onRefresh}><Text style={styles.retry}>Try again</Text></TouchableOpacity></>}</View>}
+                />
+            </Animated.View>
+            {showTop && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Scroll to top" activeOpacity={0.85} style={styles.topButton} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}><MaterialCommunityIcons name="arrow-up" color="#FFFFFF" size={25} /></TouchableOpacity>}
         </SafeAreaView>
     );
 }
 
-const createStyles = (
-    theme: ReturnType<typeof getTheme>,
-) =>
-    StyleSheet.create({
-        safeArea: {
-            flex: 1,
-            backgroundColor:
-                theme.safeBg,
-        },
-
-        container: {
-            flex: 1,
-            backgroundColor: theme.bg,
-        },
-
-        contentContainer: {
-            paddingHorizontal:
-                CONTENT_HORIZONTAL_PADDING,
-            paddingTop: 14,
-            paddingBottom: 125,
-        },
-
-        loadingContainer: {
-            flex: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: theme.bg,
-        },
-
-        featuredHeader: {
-            marginBottom: 12,
-        },
-
-        simpleTopHeading: {
-            flexDirection: "row",
-            alignItems: "center",
-        },
-
-        simpleTopHeadingText: {
-            color: theme.text,
-            fontSize: 24,
-            lineHeight: 27,
-            fontFamily:
-                "Rajdhani_700Bold",
-            letterSpacing: 0.2,
-            marginLeft: 9,
-        },
-
-        heroCard: {
-            overflow: "hidden",
-            backgroundColor:
-                theme.card,
-            borderRadius: 23,
-            borderWidth: 1,
-            borderColor:
-                theme.border,
-            marginBottom: 14,
-            shadowColor:
-                theme.shadow,
-            shadowOpacity:
-                theme.mode === "day"
-                    ? 0.12
-                    : 0.28,
-            shadowRadius: 16,
-            shadowOffset: {
-                width: 0,
-                height: 8,
-            },
-            elevation: 5,
-        },
-
-        playerWrap: {
-            width: PLAYER_WIDTH,
-            height: PLAYER_HEIGHT,
-            backgroundColor:
-                "#000000",
-            overflow: "hidden",
-            alignSelf: "center",
-        },
-
-        youtubeWebView: {
-            backgroundColor:
-                "#000000",
-            margin: 0,
-            padding: 0,
-        },
-
-        heroInfo: {
-            paddingHorizontal: 15,
-            paddingTop: 13,
-            paddingBottom: 15,
-        },
-
-        heroTitle: {
-            color: theme.text,
-            fontSize: 24,
-            lineHeight: 28,
-            fontFamily:
-                "Rajdhani_700Bold",
-            letterSpacing: 0.2,
-            marginBottom: 4,
-        },
-
-        heroSubtitle: {
-            color: theme.subtext,
-            fontSize: 14,
-            fontWeight: "700",
-        },
-
-        contextCard: {
-            backgroundColor:
-                theme.card,
-            borderRadius: 19,
-            borderWidth: 1,
-            borderColor:
-                theme.border,
-            paddingHorizontal: 15,
-            paddingVertical: 14,
-            marginBottom: 24,
-            shadowColor:
-                theme.shadow,
-            shadowOpacity:
-                theme.mode === "day"
-                    ? 0.07
-                    : 0.18,
-            shadowRadius: 10,
-            shadowOffset: {
-                width: 0,
-                height: 5,
-            },
-            elevation: 3,
-        },
-
-        descriptionHeadingRow: {
-            flexDirection: "row",
-            alignItems: "center",
-            marginBottom: 7,
-        },
-
-        contextHeading: {
-            color: theme.text,
-            fontSize: 17,
-            fontFamily:
-                "Rajdhani_700Bold",
-            marginLeft: 7,
-        },
-
-        descriptionText: {
-            color: theme.subtext,
-            fontSize: 11.5,
-            lineHeight: 17,
-        },
-
-        contextDivider: {
-            height: 1,
-            backgroundColor:
-                theme.border,
-            marginVertical: 14,
-        },
-
-        professorToggle: {
-            flexDirection: "row",
-            alignItems: "center",
-        },
-
-        professorAvatarWrap: {
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            alignItems: "center",
-            justifyContent: "center",
-            overflow: "hidden",
-            backgroundColor:
-                theme.cyanSoft,
-            borderWidth: 1,
-            borderColor:
-                theme.cyan,
-            marginRight: 10,
-        },
-
-        professorAvatar: {
-            width: 41,
-            height: 41,
-        },
-
-        professorIdentity: {
-            flex: 1,
-        },
-
-        professorName: {
-            color: theme.text,
-            fontSize: 17,
-            lineHeight: 19,
-            fontFamily:
-                "Rajdhani_700Bold",
-        },
-
-        professorLabel: {
-            color: theme.cyan,
-            fontSize: 9.5,
-            lineHeight: 13,
-            fontFamily:
-                "Rajdhani_700Bold",
-            letterSpacing: 0.8,
-        },
-
-        professorCommentBox: {
-            backgroundColor:
-                theme.cyanSoft,
-            borderLeftWidth: 3,
-            borderLeftColor:
-                theme.cyan,
-            borderRadius: 10,
-            paddingHorizontal: 11,
-            paddingVertical: 10,
-            marginTop: 12,
-        },
-
-        professorComment: {
-            color: theme.text,
-            fontSize: 11.5,
-            lineHeight: 17,
-        },
-
-        sectionBlock: {
-            marginBottom: 25,
-        },
-
-        sectionHeader: {
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent:
-                "space-between",
-            marginBottom: 12,
-        },
-
-        sectionTitleRow: {
-            flexDirection: "row",
-            alignItems: "center",
-        },
-
-        sectionHeadingIcon: {
-            marginRight: 10,
-        },
-
-        sectionEyebrow: {
-            color: theme.cyan,
-            fontSize: 10,
-            fontFamily:
-                "Rajdhani_700Bold",
-            letterSpacing: 1.4,
-        },
-
-        sectionTitle: {
-            color: theme.text,
-            fontSize: 21,
-            lineHeight: 23,
-            fontFamily:
-                "Rajdhani_700Bold",
-        },
-
-        swipeLabel: {
-            color: theme.muted,
-            fontSize: 9.5,
-            fontFamily:
-                "Rajdhani_700Bold",
-            letterSpacing: 1.1,
-        },
-
-        horizontalListContent: {
-            paddingRight: 4,
-        },
-
-        mediaCard: {
-            width: MEDIA_CARD_WIDTH,
-            backgroundColor:
-                theme.card,
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor:
-                theme.border,
-            overflow: "hidden",
-            marginRight:
-                MEDIA_CARD_GAP,
-            shadowColor:
-                theme.shadow,
-            shadowOpacity:
-                theme.mode === "day"
-                    ? 0.07
-                    : 0.16,
-            shadowRadius: 9,
-            shadowOffset: {
-                width: 0,
-                height: 5,
-            },
-            elevation: 3,
-        },
-
-        mediaThumbnailWrap: {
-            width: "100%",
-            height:
-                MEDIA_THUMBNAIL_HEIGHT,
-            overflow: "hidden",
-            backgroundColor:
-                theme.card2,
-            position: "relative",
-        },
-
-        mediaThumbnail: {
-            width: "100%",
-            height: "100%",
-        },
-
-        thumbnailFallback: {
-            flex: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor:
-                theme.card2,
-        },
-
-        thumbnailBadge: {
-            position: "absolute",
-            right: 7,
-            bottom: 7,
-            backgroundColor:
-                "rgba(0,0,0,0.82)",
-            borderRadius: 6,
-            paddingHorizontal: 7,
-            paddingVertical: 3,
-        },
-
-        thumbnailBadgeText: {
-            color: "#FFFFFF",
-            fontSize: 9.5,
-            fontWeight: "800",
-        },
-
-        mediaCardInfo: {
-            paddingHorizontal: 12,
-            paddingTop: 10,
-            paddingBottom: 12,
-        },
-
-        mediaTypeRow: {
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent:
-                "space-between",
-            marginBottom: 7,
-        },
-
-        mediaTypeLeft: {
-            flexDirection: "row",
-            alignItems: "center",
-        },
-
-        mediaTypeText: {
-            fontSize: 10,
-            fontFamily:
-                "Rajdhani_700Bold",
-            textTransform:
-                "uppercase",
-            letterSpacing: 0.6,
-            marginLeft: 5,
-        },
-
-        mediaTitle: {
-            color: theme.text,
-            fontSize: 17,
-            lineHeight: 20,
-            fontFamily:
-                "Rajdhani_700Bold",
-            marginBottom: 4,
-            minHeight: 40,
-        },
-
-        mediaSubtitle: {
-            color: theme.subtext,
-            fontSize: 11.5,
-            fontWeight: "700",
-            marginBottom: 5,
-        },
-
-        mediaDate: {
-            color: theme.muted,
-            fontSize: 10.5,
-            fontWeight: "700",
-        },
-
-        emptySectionCard: {
-            minHeight: 70,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor:
-                theme.card,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor:
-                theme.border,
-        },
-
-        emptySectionText: {
-            color: theme.muted,
-            fontSize: 13,
-        },
-
-        emptyWrap: {
-            alignItems: "center",
-            justifyContent: "center",
-            paddingTop: 90,
-            paddingHorizontal: 26,
-        },
-
-        emptyTitle: {
-            color: theme.text,
-            fontSize: 22,
-            fontFamily:
-                "Rajdhani_700Bold",
-            marginTop: 12,
-            marginBottom: 8,
-        },
-
-        emptyText: {
-            color: theme.muted,
-            fontSize: 14,
-            lineHeight: 21,
-            textAlign: "center",
-        },
-    });
+const createStyles = (theme: TVTheme) => StyleSheet.create({
+    safeArea: { flex: 1, backgroundColor: theme.safeBg },
+    contentContainer: { paddingHorizontal: CONTENT_HORIZONTAL_PADDING, paddingTop: 10, paddingBottom: 125 },
+    loadingContainer: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: theme.bg },
+    card: { backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, overflow: "hidden", marginBottom: 20 },
+    playerWrap: { width: "100%", backgroundColor: "#000000", overflow: "hidden", position: "relative" },
+    youtubeWebView: { backgroundColor: "#000000", margin: 0, padding: 0 },
+    thumbnailTouch: { flex: 1, justifyContent: "center", alignItems: "center" },
+    thumbnail: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%" },
+    playButton: { width: 58, height: 58, borderRadius: 29, backgroundColor: "rgba(0,0,0,0.72)", alignItems: "center", justifyContent: "center" },
+    typeBadge: { position: "absolute", top: 9, right: 9, width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+    typeEmoji: { fontSize: 19 },
+    durationBadge: { position: "absolute", right: 8, bottom: 8, backgroundColor: "rgba(0,0,0,0.82)", borderRadius: 5, paddingHorizontal: 7, paddingVertical: 3 },
+    badgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800" },
+    info: { paddingHorizontal: 13, paddingTop: 11, paddingBottom: 12 },
+    title: { color: theme.text, fontSize: 22, lineHeight: 25, fontFamily: "Rajdhani_700Bold" },
+    subtitle: { color: theme.muted, fontSize: 11.5, marginTop: 4, marginBottom: 10 },
+    descriptionToggle: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 36 },
+    contextHeading: { color: theme.text, fontSize: 16, fontFamily: "Rajdhani_700Bold" },
+    descriptionText: { color: theme.subtext, fontSize: 12, lineHeight: 18, paddingVertical: 6 },
+    contextDivider: { height: StyleSheet.hairlineWidth, backgroundColor: theme.border, marginVertical: 8 },
+    professorToggle: { flexDirection: "row", alignItems: "center" },
+    professorAvatarWrap: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", overflow: "hidden", backgroundColor: theme.cyanSoft, borderWidth: 1, borderColor: theme.cyan, marginRight: 9 },
+    professorAvatar: { width: 37, height: 37 },
+    professorIdentity: { flex: 1 },
+    professorName: { color: theme.text, fontSize: 16, lineHeight: 19, fontFamily: "Rajdhani_700Bold" },
+    professorLabel: { color: theme.cyan, fontSize: 9.5, lineHeight: 13, fontFamily: "Rajdhani_700Bold", letterSpacing: 0.6 },
+    professorCommentBox: { backgroundColor: theme.cyanSoft, borderLeftWidth: 3, borderLeftColor: theme.cyan, borderRadius: 10, padding: 10, marginTop: 10 },
+    professorComment: { color: theme.text, fontSize: 12, lineHeight: 18 },
+    topButton: { position: "absolute", right: 19, bottom: 92, width: 46, height: 46, borderRadius: 23, backgroundColor: "#0891B2", alignItems: "center", justifyContent: "center", elevation: 6, shadowColor: "#000000", shadowOpacity: 0.22, shadowRadius: 5, shadowOffset: { width: 0, height: 3 } },
+    emptyWrap: { alignItems: "center", justifyContent: "center", paddingTop: 90, paddingHorizontal: 26 },
+    emptyTitle: { color: theme.text, fontSize: 22, fontFamily: "Rajdhani_700Bold", marginBottom: 8 },
+    emptyText: { color: theme.muted, textAlign: "center", fontSize: 13 },
+    errorText: { color: theme.red, marginBottom: 10, fontSize: 12 },
+    retry: { color: theme.cyan, fontSize: 15, fontWeight: "700", padding: 14 },
+});

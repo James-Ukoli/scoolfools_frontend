@@ -3,6 +3,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
 
     ActivityIndicator,
+    Animated,
+    AccessibilityInfo,
 
     Image,
 
@@ -886,6 +888,19 @@ function RankingRow({
 export default function RankingsScreen({ navigation }: any) {
 
     const scrollRef = useRef<ScrollView>(null);
+    const requestVersion = useRef(0);
+    const periodBusy = useRef(false);
+    const reveal = useRef(new Animated.Value(1)).current;
+    const [reduceMotion, setReduceMotion] = useState(true);
+    const [historyEnds, setHistoryEnds] = useState({ previous: false, next: false });
+    useEffect(() => {
+        let active = true;
+        AccessibilityInfo.isReduceMotionEnabled().then(value => {
+            if (active) setReduceMotion(value);
+        }).catch(() => { });
+        const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
+        return () => { active = false; subscription.remove(); };
+    }, []);
 
 
 
@@ -936,6 +951,20 @@ export default function RankingsScreen({ navigation }: any) {
     const [error, setError] = useState("");
 
 
+
+    useEffect(() => {
+        reveal.stopAnimation();
+        if (!ranking || loading || reduceMotion) {
+            reveal.setValue(1);
+            return;
+        }
+        reveal.setValue(0);
+        const animation = Animated.timing(reveal, {
+            toValue: 1, duration: 420, useNativeDriver: true,
+        });
+        animation.start();
+        return () => animation.stop();
+    }, [ranking?._id, loading, reduceMotion, reveal]);
 
     const periodLabel = useMemo(() => getPeriodLabel(ranking), [ranking]);
 
@@ -1234,171 +1263,79 @@ export default function RankingsScreen({ navigation }: any) {
         []
     );
 
-    const fetchLatestRanking = useCallback(
+    const fetchLatestRanking = useCallback(async (sport: Sport, showMainLoader = true) => {
+        const version = ++requestVersion.current;
+        periodBusy.current = false;
+        setChangingPeriod(false);
+        setHistoryEnds({ previous: false, next: false });
+        if (showMainLoader) setLoading(true);
+        setError("");
+        try {
+            if (!API_BASE) throw new Error("API URL is missing.");
+            const payload = await fetchJson(`${API_BASE}${API_PATH}/${API_SPORT_MAP[sport]}/latest`);
+            if (version !== requestVersion.current) return;
+            const nextRanking = extractRanking(payload);
+            setRanking(nextRanking);
+            setLatestPeriod(nextRanking?.period_number ?? null);
+        } catch (requestError) {
+            if (version !== requestVersion.current) return;
+            setRanking(null);
+            setLatestPeriod(null);
+            setError(requestError instanceof Error ? requestError.message : "Could not load rankings.");
+        } finally {
+            if (version === requestVersion.current) setLoading(false);
+        }
+    }, [fetchJson]);
 
-        async (sport: Sport, showMainLoader = true) => {
-
-            if (!API_BASE) {
-
-                setError("API URL is missing.");
-
-                setRanking(null);
-
-                setLoading(false);
-
+    const fetchRankingPeriod = useCallback(async (direction: -1 | 1) => {
+        if (!API_BASE || !ranking || periodBusy.current) return;
+        const version = ++requestVersion.current;
+        periodBusy.current = true;
+        setChangingPeriod(true);
+        setError("");
+        const current = ranking.period_number;
+        const upper = latestPeriod ?? (ranking.period_type === "quarter" ? 4 : 53);
+        const apiSport = API_SPORT_MAP[selectedSport];
+        try {
+            for (let period = current + direction; period >= 1 && period <= upper; period += direction) {
+                if (version !== requestVersion.current) return;
+                const params = `season=${encodeURIComponent(ranking.season)}${ranking.division ? `&division=${encodeURIComponent(ranking.division)}` : ""}`;
+                const response = await fetch(`${API_BASE}${API_PATH}/${apiSport}/period/${period}?${params}`);
+                if (version !== requestVersion.current) return;
+                if (response.status === 404) continue;
+                if (!response.headers.get("content-type")?.includes("application/json")) {
+                    throw new Error(`Invalid rankings response (${response.status}).`);
+                }
+                const payload: RankingApiResponse = await response.json();
+                if (version !== requestVersion.current) return;
+                if (!response.ok || payload.success === false) {
+                    if (/no (?:published )?rankings?|not found/i.test(payload.message ?? "") && response.status < 500 && (response.ok || response.status === 400)) continue;
+                    throw new Error(payload.message || `Could not load rankings (${response.status}).`);
+                }
+                const candidate = extractRanking(payload);
+                if (!candidate || candidate.status === "draft" || candidate._id === ranking._id ||
+                    candidate.sport !== ranking.sport || candidate.season !== ranking.season ||
+                    (candidate.division ?? null) !== (ranking.division ?? null) ||
+                    candidate.period_type !== ranking.period_type || candidate.period_number !== period) continue;
+                setRanking(candidate);
+                setHistoryEnds({ previous: false, next: false });
+                scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion });
                 return;
-
             }
-
-
-
-            try {
-
-                if (showMainLoader) {
-
-                    setLoading(true);
-
-                }
-
-
-
-                setError("");
-
-
-
-                const apiSport = API_SPORT_MAP[sport];
-
-
-
-                const payload = await fetchJson(
-
-                    `${API_BASE}${API_PATH}/${apiSport}/latest`
-
-                );
-
-
-
-                const nextRanking = extractRanking(payload);
-
-
-
-                setRanking(nextRanking);
-
-                setLatestPeriod(nextRanking?.period_number ?? null);
-
-            } catch (requestError) {
-
-                setRanking(null);
-
-                setLatestPeriod(null);
-
-                setError(
-
-                    requestError instanceof Error
-
-                        ? requestError.message
-
-                        : "Could not load rankings."
-
-                );
-
-            } finally {
-
-                if (showMainLoader) {
-
-                    setLoading(false);
-
-                }
-
+            if (version === requestVersion.current) {
+                setHistoryEnds(old => ({ ...old, [direction === -1 ? "previous" : "next"]: true }));
             }
-
-        },
-
-        [fetchJson]
-
-    );
-
-
-
-    const fetchRankingPeriod = useCallback(
-
-        async (periodNumber: number) => {
-
-            if (!API_BASE || !ranking || changingPeriod) return;
-
-
-
-            const isQuarterly = ranking.period_type === "quarter";
-
-
-
-            if (periodNumber < 1) return;
-
-            if (isQuarterly && periodNumber > 4) return;
-
-
-
-            try {
-
-                setChangingPeriod(true);
-
-                setError("");
-
-
-
-                const apiSport = API_SPORT_MAP[selectedSport];
-
-
-
-                const payload = await fetchJson(
-
-                    `${API_BASE}${API_PATH}/${apiSport}/period/${periodNumber}`
-
-                );
-
-
-
-                const nextRanking = extractRanking(payload);
-
-
-
-                if (!nextRanking) {
-
-                    throw new Error("No ranking was found for that period.");
-
-                }
-
-
-
-                setRanking(nextRanking);
-
-                scrollRef.current?.scrollTo({ y: 0, animated: true });
-
-            } catch (requestError) {
-
-                setError(
-
-                    requestError instanceof Error
-
-                        ? requestError.message
-
-                        : "Could not load that ranking period."
-
-                );
-
-            } finally {
-
+        } catch (requestError) {
+            if (version === requestVersion.current) setError(requestError instanceof Error ? requestError.message : "Could not load ranking history.");
+        } finally {
+            if (version === requestVersion.current) {
+                periodBusy.current = false;
                 setChangingPeriod(false);
-
             }
+        }
+    }, [ranking, latestPeriod, selectedSport, reduceMotion]);
 
-        },
-
-        [changingPeriod, fetchJson, ranking, selectedSport]
-
-    );
-
-
+    useEffect(() => () => { requestVersion.current += 1; }, []);
 
     useEffect(() => {
 
@@ -1418,6 +1355,10 @@ export default function RankingsScreen({ navigation }: any) {
 
 
 
+        requestVersion.current += 1;
+        periodBusy.current = false;
+        setChangingPeriod(false);
+        setLoading(true);
         setSelectedSport(sport);
 
         setRanking(null);
@@ -1455,7 +1396,7 @@ export default function RankingsScreen({ navigation }: any) {
 
         if (!ranking) return;
 
-        fetchRankingPeriod(ranking.period_number - 1);
+        fetchRankingPeriod(-1);
 
     };
 
@@ -1465,7 +1406,7 @@ export default function RankingsScreen({ navigation }: any) {
 
         if (!ranking) return;
 
-        fetchRankingPeriod(ranking.period_number + 1);
+        fetchRankingPeriod(1);
 
     };
 
@@ -1477,6 +1418,7 @@ export default function RankingsScreen({ navigation }: any) {
 
         changingPeriod ||
 
+        historyEnds.previous ||
         ranking.period_number <= 1;
 
 
@@ -1487,6 +1429,7 @@ export default function RankingsScreen({ navigation }: any) {
 
         changingPeriod ||
 
+        historyEnds.next ||
         (latestPeriod !== null && ranking.period_number >= latestPeriod) ||
 
         (ranking.period_type === "quarter" && ranking.period_number >= 4);
@@ -1517,7 +1460,18 @@ export default function RankingsScreen({ navigation }: any) {
 
                 >
 
-                    <ActivityIndicator size="small" color={ACCENT} />
+                    <View style={{ width: "100%", gap: 12 }}>
+                        {[0, 1, 2].map(index => (
+                            <View key={index} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                                <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: theme.cardAlt }} />
+                                <View style={{ flex: 1, gap: 6 }}>
+                                    <View style={{ width: "78%", height: 10, borderRadius: 5, backgroundColor: theme.borderSoft }} />
+                                    <View style={{ width: "40%", height: 7, borderRadius: 4, backgroundColor: theme.cardAlt }} />
+                                </View>
+                                <ActivityIndicator size="small" color={ACCENT} animating={index === 0} />
+                            </View>
+                        ))}
+                    </View>
 
                 </View>
 
@@ -2312,7 +2266,12 @@ export default function RankingsScreen({ navigation }: any) {
                     </TouchableOpacity>
 
                 </View>
-                {renderRankings()}
+                <Animated.View style={{
+                    opacity: reveal,
+                    transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
+                }}>
+                    {renderRankings()}
+                </Animated.View>
                 {renderRecentArticles()}
 
             </ScrollView>

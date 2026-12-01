@@ -260,6 +260,14 @@ export default function MenuScreen() {
                             styles={styles}
                             theme={theme}
                         />
+                        <MenuItem
+                            icon="trash-outline"
+                            color="#FF7900"
+                            title="My Dumps"
+                            onPress={() => navigation.navigate("MyDumps")}
+                            styles={styles}
+                            theme={theme}
+                        />
 
                         <MenuItem
                             icon="information-circle-outline"

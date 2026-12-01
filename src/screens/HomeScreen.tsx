@@ -24,6 +24,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import * as StoreReview from "expo-store-review";
 import ConfettiCannon from "react-native-confetti-cannon";
 import FeaturedCarousel from "../components/FeaturedCarousel";
+import LatestHomeAlert from "../components/LatestHomeAlert";
+import HomePowerRankings from "../components/HomePowerRankings";
 import EventCountdownCard from "../components/EventCountdownCard";
 import HorizontalPostsRow from "../components/HorizontalPostsRow";
 import BlogsPaywallModal from "../components/BlogsPaywallModal";
@@ -639,6 +641,8 @@ export default function HomeScreen() {
                         <EventCountdownCard event={countdownEvent} loading={loadingHome} />
                     </Animated.View>
 
+                    <HomePowerRankings refreshKey={alertsRefreshKey} />
+
                     <Animated.View style={entranceStyle(4)}>
                         <View style={styles.sectionHeaderWrap}>
                             <Text style={[styles.sectionTitle2, { color: theme.text }]}>
@@ -680,6 +684,7 @@ export default function HomeScreen() {
                         </Animated.View>
                     )}
                 </ScrollView>
+                <LatestHomeAlert refreshKey={alertsRefreshKey} />
             </View>
 
             <BlogsPaywallModal
