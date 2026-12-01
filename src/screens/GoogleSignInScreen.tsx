@@ -10,6 +10,7 @@ import {
     ActivityIndicator,
     Platform,
     Linking,
+    StatusBar,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
@@ -19,7 +20,7 @@ import * as AppleAuthentication from "expo-apple-authentication";
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL;
 
 const PRIVACY_POLICY_URL =
-    "https://.google.com/document/d/1x89dsZKNnP55mcu75N2DvPvFwjq0fDyH0bNQo-7cJYs/edit?usp=sharing";
+    "https://docs.google.com/document/d/1x89dsZKNnP55mcu75N2DvPvFwjq0fDyH0bNQo-7cJYs/edit?usp=sharing";
 
 const TERMS_URL =
     "https://docs.google.com/document/d/1LLgL85tlzF8FWpL_cag6nZJMMIB8dhLWaC0nKtncXAI/edit?usp=sharing";
@@ -219,10 +220,11 @@ export default function GoogleSignInScreen({ navigation }: any) {
 
     return (
         <ImageBackground
-            source={require("../../assets/images/spashscreen1.png")}
+            source={require("../../assets/images/spashscreen3.png")}
             style={styles.background}
             resizeMode="cover"
         >
+            <StatusBar barStyle="dark-content" />
             <SafeAreaView style={styles.safeArea}>
                 <View style={styles.container}>
                     <View style={styles.spacer} />
@@ -367,11 +369,11 @@ const styles = StyleSheet.create({
     },
 
     reviewerLoginText: {
-        color: "#FFFFFF",
+        color: "#07111F",
         fontSize: 14,
         fontWeight: "600",
         textAlign: "center",
-        textShadowColor: "rgba(0, 0, 0, 0.35)",
+        textShadowColor: "rgba(255, 255, 255, 0.9)",
         textShadowOffset: {
             width: 0,
             height: 1,
@@ -387,20 +389,19 @@ const styles = StyleSheet.create({
     googleButton: {
         width: "100%",
         height: 56,
-        borderRadius: 16,
-        backgroundColor: "#FFFFFF",
+        borderRadius: 28,
+        backgroundColor: "rgba(6, 182, 212, 0.78)",
+        borderWidth: 1.5,
+        borderColor: "rgba(255, 255, 255, 0.65)",
         justifyContent: "center",
         alignItems: "center",
         flexDirection: "row",
 
-        shadowColor: "#FFFFFF",
-        shadowOffset: {
-            width: 0,
-            height: 0,
-        },
-        shadowOpacity: 0.65,
-        shadowRadius: 12,
-        elevation: 8,
+        shadowColor: "#06B6D4",
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.25,
+        shadowRadius: 10,
+        elevation: 5,
     },
 
     googleIcon: {
@@ -416,22 +417,22 @@ const styles = StyleSheet.create({
     },
 
     legalText: {
-        color: "#F7F7F7",
+        color: "#07111F",
         fontSize: 11,
         lineHeight: 16,
+        fontWeight: "600",
         textAlign: "center",
+        alignSelf: "center",
         marginTop: 16,
-        paddingHorizontal: 16,
-        textShadowColor: "rgba(0, 0, 0, 0.35)",
-        textShadowOffset: {
-            width: 0,
-            height: 1,
-        },
-        textShadowRadius: 3,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 12,
+        overflow: "hidden",
+        backgroundColor: "rgba(255,255,255,0.88)",
     },
 
     linkText: {
-        color: "#FFFFFF",
+        color: "#075E78",
         fontWeight: "800",
         textDecorationLine: "underline",
     },
